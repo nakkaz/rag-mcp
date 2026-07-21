@@ -1,0 +1,33 @@
+# Local Claude Code settings (per-user, not shared)
+.claude/settings.local.json
+.claude/worktrees/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Secrets / env files
+.env
+*.env
+local.settings.json
+build.zip
+
+# RAG indexer
+rag-indexer/local.settings.json
+
+# MCP
+mcp/local.settings.json
+mcp/build.zip

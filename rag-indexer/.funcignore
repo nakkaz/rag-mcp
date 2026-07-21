@@ -1,0 +1,4 @@
+.venv
+tests
+local.settings.json
+.git*
