@@ -1,0 +1,25 @@
+Notas sobre búsqueda vectorial
+
+Un embedding es la representación de un texto como un vector de números reales en un
+espacio de muchas dimensiones (por ejemplo, 1536 dimensiones con el modelo
+text-embedding-3-small). Textos con significados parecidos quedan cerca en ese espacio,
+aunque no compartan las mismas palabras exactas. Eso es lo que hace posible la búsqueda
+semántica: encontrar contenido relevante por significado y no por coincidencia literal.
+
+Similitud coseno
+La forma más habitual de medir cercanía entre dos vectores es la similitud coseno, que
+compara el ángulo entre ellos e ignora su magnitud. Un valor cercano a 1 indica alta
+similitud; cercano a 0, poca relación.
+
+Índices aproximados (ANN)
+Comparar la consulta contra todos los vectores del corpus (búsqueda exacta) es caro
+cuando hay muchos documentos. Los índices de vecinos más cercanos aproximados, como HNSW
+(Hierarchical Navigable Small World), organizan los vectores en un grafo navegable para
+recuperar los más parecidos en tiempo casi logarítmico, con una precisión muy alta.
+
+Consejos prácticos
+- Usa el mismo modelo de embeddings para indexar y para consultar; mezclar modelos rompe
+  la comparabilidad de los vectores.
+- La dimensión del vector es fija por modelo: si cambias de modelo, hay que reindexar.
+- Normaliza y limpia el texto antes de vectorizar para reducir ruido.
+- Recupera unos pocos fragmentos (top-k entre 3 y 8) y deja que el LLM sintetice.
