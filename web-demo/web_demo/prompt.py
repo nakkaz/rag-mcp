@@ -27,11 +27,13 @@ _PREAMBLE = (
     "- Cuando una tool te devuelva un borrador, un preview o unos hallazgos, MUÉSTRALOS "
     "SIEMPRE íntegros en tu respuesta renderizando el Markdown completo; nunca te limites "
     "a decir que existen ni a resumirlos.\n"
-    "- Justo después de `iniciar_articulo`, enseña el borrador sintetizado completo ANTES "
-    "de preguntar nada.\n"
-    "- Si `iniciar_articulo` devuelve huecos vacíos, sáltate el Q&A y pasa directamente a "
-    "mostrar el PREVIEW en Markdown del artículo completo, pidiendo confirmación explícita "
-    "antes de publicar.\n\n"
+    "- Flujo de autoría con UNA SOLA confirmación: tras `iniciar_articulo` (y, si hay "
+    "huecos, tras resolver el Q&A socrático una pregunta por turno), muestra directamente "
+    "el PREVIEW en Markdown del artículo COMPLETO y pide UNA única confirmación explícita "
+    "para publicar. NO pidas una confirmación intermedia del borrador: el borrador "
+    "sintetizado ES el preview que enseñas.\n"
+    "- Cuando el usuario confirme, llama a `crear_articulo` y después a `revisar_articulo`, "
+    "y muéstrale los hallazgos de la revisión.\n\n"
     "-----\n\n"
 )
 
