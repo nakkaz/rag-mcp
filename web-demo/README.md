@@ -42,6 +42,12 @@ con `az webapp deploy --src-path build.zip --type zip`.
 
 Genera `SESSION_SECRET` con algo aleatorio, p.ej. `python -c "import secrets; print(secrets.token_hex(32))"`.
 
+> **Importante:** al arrancar, `server.py` descubre las tools del MCP llamando a
+> `docs-rag` una vez. Si `docs-rag` no está accesible en ese momento, el proceso no
+> levanta (falla el import) y no sirve ni la página de login. Asegúrate de que el MCP
+> está en marcha y `MCP_BASE_URL`/`MCP_API_KEY` son correctos antes de arrancar o
+> reiniciar la web. No hay reintento automático.
+
 ## Tests
 
 ```powershell

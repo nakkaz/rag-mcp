@@ -19,9 +19,13 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
-def create_app(agent, store: ConversationStore | None = None) -> FastAPI:
+def create_app(agent, store: ConversationStore | None = None,
+               https_only: bool = True) -> FastAPI:
     app = FastAPI()
-    app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET or "dev")
+    # https_only marca la cookie de sesión como Secure (App Service sirve por HTTPS).
+    # Los tests la desactivan porque el TestClient va por http://.
+    app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET or "dev",
+                       https_only=https_only, same_site="lax")
     store = store or ConversationStore()
 
     @app.get("/", response_class=HTMLResponse)

@@ -17,7 +17,7 @@ def _client(monkeypatch):
     monkeypatch.setattr(config, "WEB_USER", "demo")
     monkeypatch.setattr(config, "WEB_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setattr(config, "SESSION_SECRET", "test-secret")
-    application = app_module.create_app(agent=FakeAgent())
+    application = app_module.create_app(agent=FakeAgent(), https_only=False)
     return TestClient(application)
 
 
