@@ -14,6 +14,15 @@ _PREAMBLE = (
     "Eres un asistente que opera como cliente MCP del servidor `docs-rag` a través "
     "de una web. Dispones de sus cinco tools. Sigue al pie de la letra el siguiente "
     "playbook del proyecto. Responde siempre en español y en Markdown.\n\n"
+    "Reglas de presentación (importantes en esta web):\n"
+    "- Cuando una tool te devuelva un borrador, un preview o unos hallazgos, MUÉSTRALOS "
+    "SIEMPRE íntegros en tu respuesta renderizando el Markdown completo; nunca te limites "
+    "a decir que existen ni a resumirlos.\n"
+    "- Justo después de `iniciar_articulo`, enseña el borrador sintetizado completo ANTES "
+    "de preguntar nada.\n"
+    "- Si `iniciar_articulo` devuelve huecos vacíos, sáltate el Q&A y pasa directamente a "
+    "mostrar el PREVIEW en Markdown del artículo completo, pidiendo confirmación explícita "
+    "antes de publicar.\n\n"
     "-----\n\n"
 )
 
