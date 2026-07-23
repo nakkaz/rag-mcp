@@ -40,12 +40,23 @@ configuración y conexión.
 3. Cuando el usuario confirme el contenido, muéstrale un **preview en Markdown** del
    artículo completo y pide confirmación explícita antes de publicar.
 4. Llama a **`crear_articulo`** con el `flujo_id`, el título y las secciones. Esto sube
-   el `.md` al contenedor de documentos.
-5. **Dispara el reindexado por HTTP** del `rag-indexer` (ver su README) para que el
-   artículo nuevo entre en el índice.
+   el `.md` al contenedor de documentos y, si el servidor tiene configurado
+   `REINDEXER_URL`, **dispara automáticamente el reindexado** del documento recién
+   subido llamando al endpoint HTTP del `rag-indexer`. Si el reindexer no está
+   configurado, o si la llamada falla, `crear_articulo` no falla por ello: el artículo
+   queda subido igualmente y la respuesta trae un `aviso` + la instrucción de disparar
+   el reindex a mano (ver README del `rag-indexer`).
+5. Revisa el `siguiente_paso` que devuelve `crear_articulo`: si el reindex se disparó solo,
+   el único paso pendiente es `revisar_articulo`; si no (sin `REINDEXER_URL` configurada o
+   con fallo), dispara antes el reindexado por HTTP a mano.
 6. **Llama siempre a `revisar_articulo`** con el nombre de fichero devuelto y muestra
    los hallazgos al usuario. Este paso **no es opcional**, aunque ninguna tool lo
    fuerce técnicamente: sigue el `siguiente_paso` que devuelve `crear_articulo`.
+
+Nota: los documentos subidos **directamente al Blob** (fuera de `crear_articulo`, p.ej.
+un fichero externo vía portal/`azcopy`) siguen necesitando reindex manual siempre —
+`REINDEXER_URL` solo automatiza el reindex del artículo que la propia `crear_articulo`
+acaba de subir.
 
 ### Flujo de consulta
 

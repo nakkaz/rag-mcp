@@ -19,13 +19,18 @@ BLOB_CONTAINER = os.getenv("BLOB_CONTAINER", "documents")
 AOAI_ENDPOINT = os.getenv("AOAI_ENDPOINT")
 AOAI_KEY = os.getenv("AOAI_KEY")
 AOAI_EMBEDDING_DEPLOYMENT = os.getenv("AOAI_EMBEDDING_DEPLOYMENT")
-AOAI_CHAT_DEPLOYMENT = os.getenv("AOAI_CHAT_DEPLOYMENT", "gpt-4o-mini")
+AOAI_CHAT_DEPLOYMENT = os.getenv("AOAI_CHAT_DEPLOYMENT", "gpt-5-mini")
 AOAI_API_VERSION = "2024-10-21"
 
 # Azure AI Search (solo lectura).
 SEARCH_ENDPOINT = os.getenv("SEARCH_ENDPOINT")
 SEARCH_QUERY_KEY = os.getenv("SEARCH_QUERY_KEY")
 SEARCH_INDEX_NAME = os.getenv("SEARCH_INDEX_NAME", "documents")
+
+# Indexer: URL completa del endpoint HTTP de reindex (con su function key ?code=...).
+# Opcional: si se define, crear_articulo dispara el reindexado automáticamente tras subir el
+# artículo; si no, el reindexado queda manual.
+REINDEXER_URL = os.getenv("REINDEXER_URL")
 
 EMBEDDING_DIM = 1536
 

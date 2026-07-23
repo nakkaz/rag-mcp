@@ -79,14 +79,15 @@ def make_iniciar_articulo(chat, blob, flow):
     return iniciar_articulo
 
 
-def make_crear_articulo(blob, flow):
+def make_crear_articulo(blob, flow, reindexer=None):
     async def crear_articulo(flujo_id: str, titulo: str, secciones: dict,
                              nombre_fichero: str = "") -> dict:
-        """Renderiza el artículo en Markdown y lo sube al contenedor de documentos.
+        """Renderiza el artículo en Markdown, lo sube al contenedor y lo reindexa.
 
         Requiere el 'flujo_id' de iniciar_articulo (rechaza si es inválido/caducado). Llama
-        SOLO tras el preview y la confirmación explícita del usuario. Devuelve
-        {source, siguiente_paso}.
+        SOLO tras el preview y la confirmación explícita del usuario. Si el indexer está
+        configurado, dispara automáticamente el reindexado del documento recién subido.
+        Devuelve {source, reindexed, siguiente_paso} (+ 'aviso' si el reindex falló).
 
         Args:
             flujo_id: identificador devuelto por iniciar_articulo.
@@ -102,14 +103,37 @@ def make_crear_articulo(blob, flow):
         contenido = templates.render_article(secciones)
         name = nombre_fichero or f"{slug(titulo)}.md"
         await asyncio.to_thread(blob.upload_article, name, contenido)
-        return {
-            "source": name,
-            "siguiente_paso": (
+
+        # Reindexado automático del documento recién subido. El .md ya está a salvo en el
+        # Blob, así que un fallo del indexer no rompe la creación: se avisa y se deja el
+        # fallback manual.
+        reindexed, aviso = False, None
+        if reindexer is not None:
+            try:
+                await asyncio.to_thread(reindexer.reindex_blob, name)
+                reindexed = True
+            except Exception as exc:
+                aviso = (
+                    f"El reindexado automático de '{name}' falló ({exc}). El documento está "
+                    f"subido, pero aún no es consultable: dispara el reindex del indexer a "
+                    f"mano (POST al endpoint reindex con {{\"blob\": \"{name}\"}})."
+                )
+
+        out = {"source": name, "reindexed": reindexed}
+        if reindexed:
+            out["siguiente_paso"] = (
+                f"OBLIGATORIO ahora: llama a revisar_articulo con nombre_fichero='{name}' y "
+                "muestra los hallazgos al usuario. La revisión no es opcional."
+            )
+        else:
+            if aviso:
+                out["aviso"] = aviso
+            out["siguiente_paso"] = (
                 f"OBLIGATORIO ahora: 1) dispara el reindex del indexer (HTTP) para que "
                 f"'{name}' entre en el índice; 2) llama a revisar_articulo con "
                 f"nombre_fichero='{name}' y muestra los hallazgos. La revisión no es opcional."
-            ),
-        }
+            )
+        return out
 
     return crear_articulo
 
@@ -133,7 +157,7 @@ def make_revisar_articulo(blob, chat):
     return revisar_articulo
 
 
-def register_article_tools(mcp, chat, blob, flow):
+def register_article_tools(mcp, chat, blob, flow, reindexer=None):
     mcp.tool()(make_iniciar_articulo(chat, blob, flow))
-    mcp.tool()(make_crear_articulo(blob, flow))
+    mcp.tool()(make_crear_articulo(blob, flow, reindexer))
     mcp.tool()(make_revisar_articulo(blob, chat))

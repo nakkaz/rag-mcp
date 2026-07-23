@@ -17,6 +17,15 @@ class _Blob:
     def read_article(self, name): return self.store[name]
 
 
+class _Reindexer:
+    def __init__(self, fail=False): self.calls = []; self.fail = fail
+    def reindex_blob(self, name):
+        self.calls.append(name)
+        if self.fail:
+            raise RuntimeError("indexer caído")
+        return {"status": "ok", "scope": name}
+
+
 def test_slug():
     assert slug("Mi Título Ñandú!") == "mi-titulo-nandu"
 
@@ -46,14 +55,38 @@ def test_crear_rechaza_flujo_invalido():
     assert "error" in out
 
 
-def test_crear_sube_markdown_y_pide_reindex():
+def test_crear_sin_reindexer_pide_reindex_manual():
     flow = FlowStore(); blob = _Blob()
     fid = flow.start()
-    fn = make_crear_articulo(blob, flow)
+    fn = make_crear_articulo(blob, flow)               # reindexer no configurado
     out = asyncio.run(fn(flujo_id=fid, titulo="Mi Doc",
                          secciones={"resumen": "r", "contenido": "c"}))
     assert out["source"] == "mi-doc.md"
+    assert out["reindexed"] is False
     assert "# Mi Doc" in blob.store["mi-doc.md"]
+    assert "reindex" in out["siguiente_paso"].lower()
+
+
+def test_crear_con_reindexer_indexa_y_solo_pide_revisar():
+    flow = FlowStore(); blob = _Blob(); rx = _Reindexer()
+    fid = flow.start()
+    fn = make_crear_articulo(blob, flow, rx)
+    out = asyncio.run(fn(flujo_id=fid, titulo="Mi Doc", secciones={"contenido": "c"}))
+    assert rx.calls == ["mi-doc.md"]                   # se disparó el reindex del blob subido
+    assert out["reindexed"] is True
+    assert "revisar_articulo" in out["siguiente_paso"]
+    assert "reindex" not in out["siguiente_paso"].lower()
+    assert "aviso" not in out
+
+
+def test_crear_con_reindexer_fallido_avisa_y_deja_fallback():
+    flow = FlowStore(); blob = _Blob(); rx = _Reindexer(fail=True)
+    fid = flow.start()
+    fn = make_crear_articulo(blob, flow, rx)
+    out = asyncio.run(fn(flujo_id=fid, titulo="Mi Doc", secciones={"contenido": "c"}))
+    assert out["reindexed"] is False
+    assert "# Mi Doc" in blob.store["mi-doc.md"]        # el documento se subió igualmente
+    assert "aviso" in out
     assert "reindex" in out["siguiente_paso"].lower()
 
 

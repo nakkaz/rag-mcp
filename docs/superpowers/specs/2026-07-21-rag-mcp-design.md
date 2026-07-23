@@ -80,9 +80,14 @@ bien definidas:
    template neutro.
 2. El cliente conduce el Q&A (una pregunta por turno); el servidor sintetiza el borrador
    con el LLM.
-3. `crear_articulo` renderiza el markdown final y lo **sube al contenedor Blob**. Devuelve
-   `siguiente_paso`: reindexar (HTTP) y luego `revisar_articulo`.
-4. Se dispara el reindexado; el documento queda consultable.
+3. `crear_articulo` renderiza el markdown final y lo **sube al contenedor Blob**. Acto
+   seguido, si el servidor tiene configurado el indexer (`REINDEXER_URL`), dispara él mismo
+   el reindexado del documento recién subido (HTTP, vía `ReindexClient`); si no está
+   configurado, o si esa llamada falla, la autoría **no se rompe**: el artículo queda
+   subido igual y la respuesta incluye un `aviso` junto con la instrucción de reindexar a
+   mano. En ambos casos devuelve `siguiente_paso`, que siempre exige `revisar_articulo`
+   (y, solo si el reindex no se disparó o falló, también el reindex manual antes).
+4. El documento queda consultable en cuanto el reindexado (automático o manual) termina.
 5. `revisar_articulo` re-lee el blob (fuente de verdad) y hace control de calidad.
 
 **Ingerir documentos externos:**
@@ -141,19 +146,29 @@ Servidor MCP remoto (FastMCP + ASGI, servido con uvicorn/gunicorn). Módulos:
 
 - **`server.py`** — ensambla FastMCP + clientes + middleware de auth → app ASGI.
 - **`config.py`** — env vars: `MCP_API_KEY`, `BLOB_CONNECTION_STRING`,
-  `BLOB_CONTAINER=documents`, `AOAI_*`, `SEARCH_*` (índice `documents`).
+  `BLOB_CONTAINER=documents`, `AOAI_*`, `SEARCH_*` (índice `documents`), y
+  `REINDEXER_URL` (opcional: URL completa del endpoint `reindex` del indexer, con su
+  function key; si no se define, no se añade a `ensure_required` y el reindexado tras
+  `crear_articulo` queda manual).
 - **`auth.py`** — `TokenAuthMiddleware`: exige `Authorization: Bearer <token>` y lo compara
   en tiempo constante con `MCP_API_KEY`. `401` si falta o no coincide.
 - **`embeddings_client.py`** — `Embedder.embed_query(texto)` (Azure OpenAI).
 - **`search_client.py`** — `SearchStore.vector_search(vector, top_k)` (solo lectura).
 - **`blob_client.py`** — `BlobWriter.upload_article(nombre, markdown)` y
   `read_article(nombre)`.
-- **`llm_client.py`** — razonamiento server-side vía Azure OpenAI chat (`gpt-4o-mini`).
+- **`llm_client.py`** — razonamiento server-side vía Azure OpenAI chat (`gpt-5-mini`). Usa
+  `max_completion_tokens` y la `temperature` por defecto (en vez de `max_tokens` y una
+  `temperature` personalizada) para ser compatible con los modelos GPT-5 (también funciona
+  así con `gpt-4o`).
 - **`flow.py`** — estado del flujo socrático (`flujo_id`); `crear_articulo` exige un
   `flujo_id` válido de `iniciar_articulo`.
 - **`templates.py`** — lee `templates/` y renderiza el artículo.
+- **`reindex_client.py`** — `ReindexClient.reindex_blob(nombre)`: dispara por HTTP el
+  reindexado de un blob concreto contra la `REINDEXER_URL` configurada. Opcional: solo se
+  instancia si `REINDEXER_URL` está definida.
 - **`tools/search.py`** — `buscar_documentos(query, top_k)`, `consultar(pregunta)`.
-- **`tools/articles.py`** — `iniciar_articulo`, `crear_articulo`, `revisar_articulo`.
+- **`tools/articles.py`** — `iniciar_articulo`, `crear_articulo` (con reindex automático
+  opcional vía `ReindexClient` + fallback manual), `revisar_articulo`.
 
 **Template del artículo (`templates/article.md`):** neutro y configurable, con secciones
 por defecto: Título, Resumen, Contenido, Referencias. No se impone un dominio concreto.
@@ -180,7 +195,7 @@ entregable).
 | Recurso | Tier | Coste aprox. |
 |---|---|---|
 | Azure AI Search | **Free (F)** | €0 (límites: 50 MB, 3 índices, sin semantic ranker). |
-| Azure OpenAI | S0 | Céntimos: `text-embedding-3-small` (embeddings) + `gpt-4o-mini` (chat). |
+| Azure OpenAI | S0 | Céntimos: `text-embedding-3-small` (embeddings) + `gpt-5-mini` (chat). |
 | Blob Storage | Standard LRS | Céntimos. Reutiliza la cuenta de la Function; contenedor `documents`. |
 | Azure Function | Consumption | ~€0 en reposo (pago por ejecución). |
 | rag-mcp | **Local** (recomendado) / App Service B1 opcional | €0 en local. |
@@ -236,7 +251,11 @@ rag-mcp/
 - **Function propia (no indexer nativo de Search):** control total del parsing y el chunking,
   y un pipeline explícito y demostrable.
 - **Reindexado bajo demanda (HTTP):** determinista y sin coste en reposo; adecuado para un
-  demo. Un trigger por eventos queda como evolución futura.
+  demo. Sigue siendo HTTP en todos los casos, pero en el flujo de autoría `crear_articulo`
+  lo dispara automáticamente contra el `rag-indexer` cuando `REINDEXER_URL` está
+  configurada (con fallback manual si falla o no está configurada); la ingesta de
+  documentos externos subidos directamente al contenedor Blob sigue siendo siempre manual.
+  Un trigger por eventos queda como evolución futura.
 - **Token estático:** mínima superficie de auth suficiente para el entregable.
 - **Azure OpenAI (no modelos locales):** integración Azure-nativa coherente y coste ínfimo.
-- **`gpt-4o-mini`** en lugar de `gpt-4o` para el chat, por coste.
+- **Modelo `mini` GA barato para el chat (`gpt-5-mini`)** en lugar de `gpt-4o`, por coste.

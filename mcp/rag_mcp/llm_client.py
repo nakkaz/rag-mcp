@@ -36,6 +36,9 @@ class ChatClient:
             model=self.deployment,
             messages=[{"role": "system", "content": system},
                       {"role": "user", "content": user}],
-            temperature=0.2, response_format={"type": "json_object"}, max_tokens=16384,
+            # Los modelos GPT-5 solo aceptan temperature por defecto (1) y usan
+            # max_completion_tokens en vez de max_tokens. Omitir temperature y usar
+            # max_completion_tokens es compatible también con gpt-4o.
+            response_format={"type": "json_object"}, max_completion_tokens=16384,
         )
         return resp.choices[0].message.content

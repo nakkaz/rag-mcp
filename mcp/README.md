@@ -18,10 +18,14 @@ servidor docs-rag (este proyecto)
    │      consultar(pregunta)             -> RAG: recupera contexto y el LLM redacta la respuesta citando fuentes
    ├── tools/articles.py
    │      iniciar_articulo -> abre el flujo de autoría (flujo_id + playbook + borrador sintetizado)
-   │      crear_articulo   -> renderiza el Markdown final y lo sube al contenedor Blob "documents"
+   │      crear_articulo   -> renderiza el Markdown final, lo sube al contenedor Blob "documents"
+   │                          y, si hay REINDEXER_URL configurada, dispara el reindexado
    │      revisar_articulo -> relee el artículo publicado del Blob y hace control de calidad
    ▼
 Azure AI Search (lectura) · Azure OpenAI (embeddings + chat) · Blob Storage (lectura/escritura de artículos)
+   │
+   ▼ (opcional, si REINDEXER_URL está configurada)
+rag-indexer — endpoint HTTP "reindex" del documento recién subido
 ```
 
 ## Herramientas expuestas
@@ -31,12 +35,22 @@ Azure AI Search (lectura) · Azure OpenAI (embeddings + chat) · Blob Storage (l
 | `buscar_documentos` | Búsqueda semántica cruda sobre el corpus (chunks + fuente + score). |
 | `consultar` | Responde una pregunta en lenguaje natural con RAG + LLM, citando las fuentes. |
 | `iniciar_articulo` | Abre el flujo de autoría: sintetiza un borrador a partir del material aportado y devuelve `flujo_id` + playbook. |
-| `crear_articulo` | Renderiza el Markdown final y lo sube al contenedor Blob (exige un `flujo_id` válido). |
+| `crear_articulo` | Renderiza el Markdown final, lo sube al contenedor Blob (exige un `flujo_id` válido) y, si `REINDEXER_URL` está configurada, dispara el reindexado del documento. |
 | `revisar_articulo` | Relee el artículo ya publicado y hace una revisión de calidad. |
 
 El flujo de autoría es **socrático** (una pregunta por turno) y la revisión posterior a
 la publicación es obligatoria — ver [`AGENTS.md`](../AGENTS.md) para el detalle del
 comportamiento esperado del cliente.
+
+`crear_articulo` intenta reindexar automáticamente el documento que acaba de subir
+llamando al endpoint HTTP del `rag-indexer` (config `REINDEXER_URL`, opcional). Si esa
+variable no está definida, o si la llamada al indexer falla, `crear_articulo` **no
+falla**: el artículo queda subido igualmente y la respuesta incluye un `aviso` y la
+instrucción de disparar el reindex manualmente. En ese caso, tras `crear_articulo` solo
+queda `revisar_articulo` como paso siguiente obligatorio; si el reindex fue automático y
+correcto, tampoco hace falta nada más que `revisar_articulo`. Los documentos subidos
+**directamente al contenedor Blob** (fuera de este flujo, p.ej. un fichero externo vía
+portal/`azcopy`) siguen requiriendo reindex manual siempre.
 
 ## Tabla de contenidos
 
@@ -57,7 +71,7 @@ hosting en el que corre.
 
 | Recurso | Propio del MCP | Para qué |
 |---|---|---|
-| Azure OpenAI | ❌ compartido con el indexer | Embeddings de la consulta (`text-embedding-3-small`) y chat de razonamiento (`gpt-4o-mini`). |
+| Azure OpenAI | ❌ compartido con el indexer | Embeddings de la consulta (`text-embedding-3-small`) y chat de razonamiento (`gpt-5-mini`). |
 | Azure AI Search | ❌ compartido con el indexer | Búsqueda vectorial de solo lectura sobre el índice `documents`. Usa la **query key**, nunca la admin key. |
 | Blob Storage | ❌ compartido con el indexer | Lectura y escritura de artículos en el contenedor `documents`. |
 | Hosting (local o App Service) | ✅ opcional | Sirve el proceso ASGI. Para el demo se recomienda correrlo en **local**. |
@@ -87,16 +101,28 @@ BLOB_CONTAINER=documents
 AOAI_ENDPOINT=
 AOAI_KEY=
 AOAI_EMBEDDING_DEPLOYMENT=text-embedding-3-small
-AOAI_CHAT_DEPLOYMENT=gpt-4o-mini
+AOAI_CHAT_DEPLOYMENT=gpt-5-mini
 SEARCH_ENDPOINT=
 SEARCH_QUERY_KEY=
 SEARCH_INDEX_NAME=documents
+REINDEXER_URL=
 ```
+
+`AOAI_CHAT_DEPLOYMENT` debe apuntar a un deployment de un modelo **GA** (no deprecado)
+con cuota disponible en tu región/suscripción — por defecto `gpt-5-mini`. El servidor
+(`llm_client.py`) llama al chat con `max_completion_tokens` y la `temperature` por
+defecto, compatible tanto con los modelos GPT-5 como con `gpt-4o`.
 
 `SEARCH_QUERY_KEY` debe ser la **query key** (solo lectura) del servicio de Azure AI
 Search — la admin key la usa exclusivamente el `rag-indexer` para escribir el índice.
 `MCP_API_KEY` es un token elegido por ti (por ejemplo, generado con
 `openssl rand -hex 32`); es el valor que cada cliente enviará como Bearer.
+
+`REINDEXER_URL` es **opcional**: es la URL completa del endpoint HTTP `reindex` del
+`rag-indexer`, incluida su function key (`https://<func>.azurewebsites.net/api/reindex?code=<key>`).
+Si la defines, `crear_articulo` dispara el reindexado del artículo recién subido
+automáticamente; si la dejas vacía, el reindexado queda manual (dispáralo tú siguiendo
+el README del `rag-indexer`).
 
 ## 3. Arranque local
 
@@ -182,10 +208,11 @@ az webapp config appsettings set -n $APP -g $RG --settings `
   AOAI_ENDPOINT="https://<tu-recurso>.openai.azure.com/" `
   AOAI_KEY="<key>" `
   AOAI_EMBEDDING_DEPLOYMENT="text-embedding-3-small" `
-  AOAI_CHAT_DEPLOYMENT="gpt-4o-mini" `
+  AOAI_CHAT_DEPLOYMENT="gpt-5-mini" `
   SEARCH_ENDPOINT="https://<tu-search>.search.windows.net" `
   SEARCH_QUERY_KEY="<query-key>" `
-  SEARCH_INDEX_NAME="documents"
+  SEARCH_INDEX_NAME="documents" `
+  REINDEXER_URL="<url-del-endpoint-reindex-del-indexer-con-su-?code=>"
 
 cd mcp
 python build_zip.py
@@ -195,12 +222,14 @@ az webapp deploy --resource-group $RG --name $APP --src-path build.zip --type zi
 `SCM_DO_BUILD_DURING_DEPLOYMENT=true` es obligatorio: sin él, Azure no instala
 `requirements.txt` y el proceso no arranca. Usa siempre `python build_zip.py` (nunca
 `Compress-Archive`) para que el zip tenga separadores `/` compatibles con Linux.
+`REINDEXER_URL` es opcional: si no la defines, el reindex tras `crear_articulo` queda
+manual.
 
 ## 6. Tests
 
 Tests unitarios con mocks/fakes sobre las tools (`buscar_documentos`, `consultar`,
-`iniciar_articulo`, `crear_articulo`, `revisar_articulo`) y el middleware de
-autenticación. Los clientes de red reales (Azure OpenAI, AI Search, Blob) se validan en
+`iniciar_articulo`, `crear_articulo`, `revisar_articulo`), el `ReindexClient` (mockeando
+`httpx.post`) y el middleware de autenticación. Los clientes de red reales (Azure OpenAI, AI Search, Blob) se validan en
 un smoke manual, no en la suite automática.
 
 ```powershell
