@@ -26,4 +26,11 @@ if __name__ == "__main__":
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         for f in _iter_files():
             z.write(f, f.relative_to(ROOT).as_posix())
+        # El system prompt se carga de AGENTS.md (raíz del repo). Lo empaquetamos junto
+        # al código para que prompt.py lo encuentre en el App Service.
+        agents_md = ROOT.parent / "AGENTS.md"
+        if agents_md.exists():
+            z.write(agents_md, "web_demo/AGENTS.md")
+        else:
+            raise SystemExit(f"No se encontró AGENTS.md en {agents_md}; la web no arrancaría.")
     print(f"Escrito {OUT}")

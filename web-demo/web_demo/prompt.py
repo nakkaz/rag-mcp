@@ -1,7 +1,14 @@
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_AGENTS_MD = _REPO_ROOT / "AGENTS.md"
+_HERE = Path(__file__).resolve()
+# AGENTS.md se busca en varias ubicaciones para funcionar tanto en el repo (dos niveles
+# por encima de este módulo) como en el paquete desplegado, donde build_zip.py lo copia
+# junto al código (web_demo/AGENTS.md). El primero que exista gana.
+_CANDIDATES = (
+    _HERE.parent / "AGENTS.md",        # web_demo/AGENTS.md (empaquetado en el deploy)
+    _HERE.parents[1] / "AGENTS.md",    # web-demo/AGENTS.md
+    _HERE.parents[2] / "AGENTS.md",    # raíz del repo (desarrollo)
+)
 
 _PREAMBLE = (
     "Eres un asistente que opera como cliente MCP del servidor `docs-rag` a través "
@@ -11,6 +18,14 @@ _PREAMBLE = (
 )
 
 
+def _agents_md() -> Path:
+    for candidate in _CANDIDATES:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        "No se encontró AGENTS.md en: " + ", ".join(str(c) for c in _CANDIDATES))
+
+
 def load_system_prompt() -> str:
-    playbook = _AGENTS_MD.read_text(encoding="utf-8")
+    playbook = _agents_md().read_text(encoding="utf-8")
     return _PREAMBLE + playbook
