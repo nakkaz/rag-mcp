@@ -60,3 +60,4 @@ Detalle completo en [`docs/superpowers/specs/`](docs/superpowers/specs/).
 - [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) — reglas para agentes IA que
   operen sobre este repositorio.
 - [`docs/superpowers/`](docs/superpowers/) — spec de diseño y plan de implementación.
+- https://docs.google.com/presentation/d/1UG-un6I-siYvWR9fo-dY1wGveuxO3mRiTTZrNVxNpp0/edit?usp=sharing — presentación del TFM
