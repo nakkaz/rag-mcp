@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acceso — docs-rag demo</title>
+<style>
+  body{font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#0f172a;color:#e2e8f0}
+  form{background:#1e293b;padding:2rem;border-radius:12px;display:grid;gap:.75rem;width:280px}
+  h1{font-size:1.1rem;margin:0 0 .5rem}
+  input{padding:.6rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0}
+  button{padding:.6rem;border:0;border-radius:8px;background:#6366f1;color:#fff;font-weight:600;cursor:pointer}
+  #err{color:#f87171;font-size:.85rem;min-height:1rem}
+</style></head>
+<body>
+<form id="f">
+  <h1>docs-rag · demo TFM</h1>
+  <input name="username" placeholder="usuario" autocomplete="username">
+  <input name="password" type="password" placeholder="contraseña" autocomplete="current-password">
+  <button>Entrar</button>
+  <div id="err"></div>
+</form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const data = new FormData(e.target);
+  const resp = await fetch('/login', {method:'POST', body:data});
+  if (resp.redirected) { location.href = resp.url; return; }
+  document.getElementById('err').textContent = 'Usuario o contraseña incorrectos';
+});
+</script>
+</body></html>

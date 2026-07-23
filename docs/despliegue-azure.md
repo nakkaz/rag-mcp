@@ -59,6 +59,7 @@ $STORAGE = "stragmcp$rand"                 # Storage (3-24, minúsculas, sin gui
 $FUNC    = "func-rag-mcp-$rand"            # Function App (único global)
 $PLAN    = "plan-rag-mcp"
 $APP     = "mcp-rag-$rand"                 # App Service del MCP (único global => URL pública)
+$WEBAPP  = "web-rag-$rand"                 # App Service de la web-demo/chat (único global => URL pública)
 
 $CONTAINER = "documents"
 $INDEX     = "documents"
@@ -312,6 +313,108 @@ curl.exe -i -H "Authorization: Bearer $MCP_API_KEY" "https://$APP.azurewebsites.
 
 ---
 
+## 8B. Desplegar la web-demo (chat del TFM) en App Service
+
+La **web-demo** (código en `web-demo/`) es una web mínima con login usuario+contraseña y un
+chat agéntico que actúa como **cliente MCP** del `docs-rag` que acabas de desplegar. Es lo
+que compartes con el tribunal para que use el MCP sin configurar nada. Reutiliza el **mismo
+App Service Plan `$PLAN`** del paso 8 (no cuesta un B1 extra) y el **mismo Azure OpenAI**.
+
+> El código de la web-demo vive en la rama `feat/web-demo`. Sitúate en ella antes de
+> empaquetar: `git checkout feat/web-demo`.
+>
+> **Requisito de orden:** el MCP (§8) debe estar **arrancado y accesible** antes de iniciar
+> la web-demo. Al arrancar, `server.py` descubre las tools llamando al MCP una vez; si el MCP
+> no responde, el proceso de la web no levanta. Deja el MCP en marcha (no lo apagues con
+> `az webapp stop`) mientras uses la web.
+
+### 8B.1 Generar las credenciales de login (nunca en el repo)
+
+El repo es público, así que la contraseña **no** se guarda en código: se guarda su *hash* como
+App Setting. Genera el hash con el CLI de la propia web-demo y un secreto de sesión aleatorio:
+
+```powershell
+$WEB_USER = "tribunal"                     # el usuario que darás al evaluador
+
+cd web-demo
+$WEB_PASSWORD_HASH = python hash_password.py "<la-contraseña-que-daras-al-tribunal>"
+cd ..
+
+$SESSION_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
+
+# comprueba que no están vacíos (el hash empieza por 'pbkdf2_sha256$'):
+$WEB_PASSWORD_HASH; $SESSION_SECRET
+```
+
+Apunta el `$WEB_USER` y la contraseña en claro **fuera del repo** (es lo que entregarás al
+tribunal); en Azure solo viaja el hash.
+
+### 8B.2 Crear el App Service (reutiliza el plan `$PLAN`)
+
+```powershell
+az webapp create -g $RG --plan $PLAN -n $WEBAPP --runtime "PYTHON:3.11"
+```
+
+### 8B.3 Startup command
+
+```powershell
+az webapp config set -g $RG -n $WEBAPP `
+  --startup-file "gunicorn -w 1 -k uvicorn.workers.UvicornWorker --bind=0.0.0.0:8000 server:app"
+```
+
+### 8B.4 App Settings de la web-demo
+
+```powershell
+az webapp config appsettings set -g $RG -n $WEBAPP --settings `
+  "SCM_DO_BUILD_DURING_DEPLOYMENT=true" `
+  "WEB_USER=$WEB_USER" `
+  "WEB_PASSWORD_HASH=$WEB_PASSWORD_HASH" `
+  "SESSION_SECRET=$SESSION_SECRET" `
+  "MCP_BASE_URL=https://$APP.azurewebsites.net/mcp" `
+  "MCP_API_KEY=$MCP_API_KEY" `
+  "AOAI_ENDPOINT=$AOAI_ENDPOINT" `
+  "AOAI_KEY=$AOAI_KEY" `
+  "AOAI_CHAT_DEPLOYMENT=$CHAT_DEPLOY" `
+  "AOAI_API_VERSION=2024-10-21"
+```
+
+> `MCP_BASE_URL` apunta al `/mcp` del App Service del MCP (§8) y `MCP_API_KEY` es el **mismo
+> token** que exige ese MCP: la web-demo es simplemente otro cliente MCP más. No necesita las
+> claves de Blob ni de Search (solo habla con el MCP y con Azure OpenAI).
+
+### 8B.5 Build + deploy del código
+
+```powershell
+cd web-demo
+python build_zip.py     # genera build.zip (NO uses Compress-Archive)
+az webapp deploy -g $RG -n $WEBAPP --src-path build.zip --type zip
+cd ..
+```
+
+### 8B.6 Verificar y validar
+
+```powershell
+az webapp log tail -g $RG -n $WEBAPP     # busca "Application startup complete"
+
+# URL pública de la web (ábrela en el navegador):
+"https://$WEBAPP.azurewebsites.net"
+```
+
+Validación manual (lo que hará el tribunal):
+
+1. Abre `https://$WEBAPP.azurewebsites.net` → te redirige a `/login`.
+2. Entra con `$WEB_USER` + la contraseña en claro que elegiste en 8B.1.
+3. **Consulta:** escribe *"¿qué documentos hay sobre &lt;tema&gt;?"* → verás el badge
+   `⚙️ ejecutando consultar…` y una respuesta en streaming citando fuentes (el MCP en acción).
+4. **Autoría:** escribe *"quiero crear un artículo sobre &lt;tema&gt;"* → el agente conduce el
+   flujo socrático (una pregunta por turno), muestra un preview y, al confirmar, publica con
+   `crear_articulo` y termina con `revisar_articulo`.
+
+Para el entregable, comparte con el tribunal solo tres cosas: la **URL**, el **usuario** y la
+**contraseña**. Nada de tokens ni configuración.
+
+---
+
 ## 9. Conectar un cliente MCP
 
 URL del servidor: `https://<APP>.azurewebsites.net/mcp` (imprime `"https://$APP.azurewebsites.net/mcp"`).
@@ -358,7 +461,12 @@ claude mcp add --transport http docs-rag "https://$APP.azurewebsites.net/mcp" --
 ## 11. Operación y coste
 
 - **Cambiar código** (`.py`/`requirements.txt`): indexer → `func azure functionapp publish $FUNC --python`;
-  MCP → `python build_zip.py` + `az webapp deploy ...`.
+  MCP → `python build_zip.py` + `az webapp deploy ...`; web-demo → igual que el MCP pero desde
+  `web-demo/` y contra `-n $WEBAPP`.
+- **web-demo y MCP comparten el plan `$PLAN`**: un solo B1 hospeda ambas webapps. La web-demo
+  necesita que el MCP esté arrancado (no lo pares mientras uses la web).
+- **Rotar la contraseña de la web**: regenera el hash (8B.1) y
+  `az webapp config appsettings set -g $RG -n $WEBAPP --settings "WEB_PASSWORD_HASH=<nuevo>"`.
 - **Cambiar configuración** (App Settings): no requiere redeploy, el servicio se reinicia solo.
 - **Rotar el token del MCP**: `az webapp config appsettings set -g $RG -n $APP --settings "MCP_API_KEY=<nuevo>"`.
 - **Coste**: Search Free €0 · Function Consumption ≈ €0 en reposo · Blob/AOAI céntimos ·
