@@ -60,3 +60,45 @@ async def test_tool_call_then_final_answer():
     assert messages[1]["role"] == "assistant" and messages[1]["tool_calls"]
     assert messages[2] == {"role": "tool", "tool_call_id": "c1", "content": "resultado de consultar"}
     assert messages[3] == {"role": "assistant", "content": "respuesta final"}
+
+
+async def test_iteration_limit():
+    # Tool call that repeats 12 times to exceed the limit of 8
+    tool_call = {"id": "c1", "name": "t", "arguments": "{}"}
+    llm = FakeLLM([
+        [{"type": "tool_calls", "calls": [tool_call]}]
+        for _ in range(12)
+    ])
+    mcp = FakeMcp()
+    messages = []
+    agent = Agent(llm, mcp, system_prompt="SYS", tools=[])
+    events = await _drain(agent.run(messages, "q"))
+
+    assert {"type": "token", "text": "\n\n_(límite de pasos alcanzado)_"} in events
+    assert events[-1] == {"type": "done"}
+    assert len(mcp.invoked) == 8
+
+
+async def test_tool_call_error_handling():
+    class ErrorMcp:
+        def __init__(self):
+            self.invoked = []
+
+        async def call_tool(self, name, arguments):
+            self.invoked.append((name, arguments))
+            raise ValueError("tool broke")
+
+    llm = FakeLLM([
+        [{"type": "tool_calls", "calls": [{"id": "c1", "name": "bad", "arguments": "{}"}]}],
+        [{"type": "token", "text": "entendido"}],
+    ])
+    mcp = ErrorMcp()
+    messages = []
+    agent = Agent(llm, mcp, system_prompt="SYS", tools=[])
+    events = await _drain(agent.run(messages, "q"))
+
+    assert len(mcp.invoked) == 1
+    tool_msg = messages[2]
+    assert tool_msg["role"] == "tool"
+    assert "ERROR ejecutando bad" in tool_msg["content"]
+    assert events[-1] == {"type": "done"}
